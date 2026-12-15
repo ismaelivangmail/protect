@@ -1,0 +1,28 @@
+# Levanta Protect con HTTPS automático (Caddy + Let's Encrypt).
+# 1. Copia .env.example a .env y pon tu dominio.
+# 2. docker compose up -d
+services:
+  protect:
+    build: .
+    restart: unless-stopped
+    environment:
+      - HISTORIAL_DIAS=${HISTORIAL_DIAS:-7}
+    volumes:
+      - ./data:/app/data
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMINIO=${DOMINIO}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - protect
+
+volumes:
+  caddy_data:

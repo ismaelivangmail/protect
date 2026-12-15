@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f3d3e">
+<title>Protect · Familia</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icono.svg">
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1716);--ink:light-dark(#10201f,#e8f1ef);--muted:light-dark(#5b6b69,#9db0ad);--brand:#0f3d3e;--accent:#ff7a1a;--line:light-dark(#e3e9e8,#22302f);--card:light-dark(#f4f7f6,#162221)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+h1,h2{font-family:Outfit,system-ui,sans-serif;font-weight:600;margin:0;line-height:1.05}
+button{font:inherit;cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:0 16px}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--brand);color:#fff;display:flex;align-items:center;gap:12px;padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top))}
+header h1{font-size:22px;flex:1}
+header small{opacity:.75;font-size:14px}
+#share{background:var(--accent);color:#1b0d00;font-weight:500}
+#share[aria-pressed=true]{background:#fff;color:var(--brand)}
+</style>
+<header>
+  <h1>Familia <small id="me"></small></h1>
+  <button id="share" aria-pressed="false">Compartir desde aquí</button>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:0}
+#map{min-height:0;background:var(--card)}
+aside{border-left:1px solid var(--line);overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+aside h2{font-size:18px}
+.p{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--card);border-radius:14px;padding:10px 12px;text-align:start;color:inherit;width:100%;min-height:64px}
+.p.sel{outline:2px solid var(--accent)}
+.av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;font-family:Outfit,sans-serif;font-weight:600;font-size:18px}
+.p b{display:block;font-weight:500}
+.p span{color:var(--muted);font-size:14px}
+.bat{font-size:13px;color:var(--muted);white-space:nowrap}
+.old .av{filter:grayscale(.8);opacity:.6}
+#hist{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px;color:var(--muted)}
+#hist[hidden]{display:none}
+#hist button{background:var(--card);color:var(--ink);min-height:36px;padding:0 12px;font-size:14px}
+#hist button.on{background:var(--brand);color:#fff}
+#msg{font-size:14px;color:var(--muted);margin:0}
+.pin{width:40px;height:40px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:grid;place-items:center;color:#fff;font:600 16px Outfit,sans-serif}
+.leaflet-popup-content{font:14px/1.4 Inter,sans-serif}
+@media(max-width:760px){
+  main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}
+  aside{border-left:0;border-top:1px solid var(--line);max-height:42vh;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:10px 12px}
+  aside h2,#msg{display:none}
+  .p{width:auto;min-width:220px;flex:none}
+  #hist{flex:none;flex-wrap:nowrap}
+}
+</style>
+<main>
+  <div id="map" role="region" aria-label="Mapa de la familia"></div>
+  <aside>
+    <h2>Integrantes</h2>
+    <div id="list" style="display:contents"></div>
+    <div id="hist" hidden>
+      Recorrido:
+      <button data-h="0" class="on">No</button>
+      <button data-h="6">6 h</button>
+      <button data-h="24">24 h</button>
+    </div>
+    <p id="msg">Toca a alguien para ubicarlo en el mapa. Se actualiza cada 15 segundos.</p>
+  </aside>
+</main>
+
+<script src="leaflet/leaflet.js"></script>
+<script>
+{
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const initial = (n) => esc((n || '?').trim().charAt(0).toUpperCase());
+  const ago = (tst) => {
+    if (!tst) return 'Sin ubicación todavía';
+    const s = Math.max(0, Date.now() / 1000 - tst);
+    if (s < 60) return 'Hace un momento';
+    if (s < 3600) return `Hace ${Math.round(s / 60)} min`;
+    if (s < 86400) return `Hace ${Math.round(s / 3600)} h`;
+    return `Hace ${Math.round(s / 86400)} días`;
+  };
+
+  const map = L.map('map', { zoomControl: true }).setView([23.6, -102.5], 5);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; colaboradores de OpenStreetMap',
+  }).addTo(map);
+
+  const markers = {};
+  const circles = {};
+  let family = [];
+  let selected = null;
+  let fitted = false;
+  let histHours = 0;
+  let trail = null;
+
+  async function api(url, opts) {
+    const r = await fetch(url, { credentials: 'same-origin', ...opts });
+    if (!r.ok) throw new Error(r.status);
+    return r.status === 204 ? null : r.json();
+  }
+
+  function render() {
+    const list = document.getElementById('list');
+    list.innerHTML = family.map((f) => {
+      const old = !f.tst || Date.now() / 1000 - f.tst > 3600;
+      return `<button class="p${old ? ' old' : ''}${selected === f.id ? ' sel' : ''}" data-id="${esc(f.id)}">
+        <div class="av" style="background:${esc(f.color)}">${initial(f.name)}</div>
+        <div><b>${esc(f.name)}</b><span>${ago(f.tst)}</span></div>
+        <div class="bat">${f.batt !== undefined ? `🔋 ${Math.round(f.batt)}%` : ''}</div>
+      </button>`;
+    }).join('');
+
+    const bounds = [];
+    for (const f of family) {
+      if (f.lat === undefined) continue;
+      const ll = [f.lat, f.lon];
+      bounds.push(ll);
+      const popup = `<b>${esc(f.name)}</b><br>${ago(f.tst)}${f.acc ? `<br>Precisión ±${Math.round(f.acc)} m` : ''}${f.batt !== undefined ? `<br>Batería ${Math.round(f.batt)}%` : ''}`;
+      if (!markers[f.id]) {
+        const icon = L.divIcon({ className: '', html: `<div class="pin" style="background:${esc(f.color)}">${initial(f.name)}</div>`, iconSize: [40, 40], iconAnchor: [20, 20] });
+        markers[f.id] = L.marker(ll, { icon, title: f.name }).addTo(map).bindPopup(popup);
+        circles[f.id] = L.circle(ll, { radius: f.acc || 0, color: f.color, weight: 1, fillOpacity: 0.1 }).addTo(map);
+      } else {
+        markers[f.id].setLatLng(ll).setPopupContent(popup);
+        circles[f.id].setLatLng(ll).setRadius(f.acc || 0);
+      }
+    }
+    if (!fitted && bounds.length) {
+      map.fitBounds(bounds, { padding: [60, 60], maxZoom: 15 });
+      fitted = true;
+    }
+    document.getElementById('hist').hidden = !selected;
+  }
+
+  async function refresh() {
+    try {
+      family = await api('api/familia');
+      render();
+      if (selected && histHours) drawTrail();
+    } catch (e) {
+      document.getElementById('msg').textContent = 'No se pudo actualizar. Revisa tu conexión.';
+    }
+  }
+
+  async function drawTrail() {
+    if (trail) { trail.remove(); trail = null; }
+    if (!selected || !histHours) return;
+    const pts = await api(`api/historial/${encodeURIComponent(selected)}?horas=${histHours}`);
+    const f = family.find((x) => x.id === selected);
+    if (pts.length > 1) trail = L.polyline(pts.map((p) => [p.lat, p.lon]), { color: f?.color || '#ff7a1a', weight: 4, opacity: 0.8 }).addTo(map);
+  }
+
+  document.getElementById('list').addEventListener('click', (e) => {
+    const b = e.target.closest('.p');
+    if (!b) return;
+    selected = b.dataset.id;
+    const f = family.find((x) => x.id === selected);
+    if (f && f.lat !== undefined) {
+      map.setView([f.lat, f.lon], Math.max(map.getZoom(), 15));
+      markers[f.id].openPopup();
+    }
+    render();
+    drawTrail();
+  });
+
+  document.getElementById('hist').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    histHours = Number(b.dataset.h);
+    for (const x of document.querySelectorAll('#hist button')) x.classList.toggle('on', x === b);
+    drawTrail();
+  });
+
+  // Compartir ubicación desde el navegador (solo mientras la página está abierta).
+  const shareBtn = document.getElementById('share');
+  let watchId = null;
+  let lastSent = 0;
+  shareBtn.addEventListener('click', () => {
+    if (watchId !== null) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+      shareBtn.setAttribute('aria-pressed', 'false');
+      shareBtn.textContent = 'Compartir desde aquí';
+      return;
+    }
+    if (!('geolocation' in navigator)) return alertMsg('Este navegador no puede compartir ubicación.');
+    watchId = navigator.geolocation.watchPosition(async (pos) => {
+      if (Date.now() - lastSent < 20000) return;
+      lastSent = Date.now();
+      let batt;
+      try { batt = navigator.getBattery ? Math.round((await navigator.getBattery()).level * 100) : undefined; } catch {}
+      await api('api/ubicacion', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy, batt }),
+      }).catch(() => {});
+      refresh();
+    }, (err) => {
+      alertMsg(err.code === 1 ? 'Diste "No permitir". Activa la ubicación para este sitio en los ajustes del navegador.' : 'No se pudo obtener tu ubicación.');
+      shareBtn.click();
+    }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+    shareBtn.setAttribute('aria-pressed', 'true');
+    shareBtn.textContent = 'Compartiendo…';
+  });
+
+  function alertMsg(t) { document.getElementById('msg').textContent = t; }
+
+  api('api/yo').then((me) => { document.getElementById('me').textContent = '· ' + me.name; }).catch(() => {});
+  refresh();
+  setInterval(refresh, 15000);
+  setInterval(render, 60000);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "protect",
+  "version": "1.0.0",
+  "description": "Mapa familiar privado: cada integrante comparte su ubicación solo con tu propio servidor.",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "usuario": "node usuarios.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "leaflet": "^1.9.4"
+  },
+  "license": "MIT"
+}

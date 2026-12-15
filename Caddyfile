@@ -1,0 +1,5 @@
+{$DOMINIO} {
+	encode gzip
+	reverse_proxy protect:8080
+	header Strict-Transport-Security "max-age=31536000"
+}
